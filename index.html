@@ -4,10 +4,12 @@
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 	<meta name="theme-color" content="#071222">
-	<title>ROYAL 2048 WEB</title>
+	<title>Jelly 2048 – Play the Number Merge Puzzle Online</title>
+	<meta name="description" content="Play Jelly 2048 in your browser. Aim and launch squishy number jellies, merge matching pairs, and make room for your next shot. Try all eight modes.">
+	<meta property="og:title" content="Jelly 2048 – Play the Number Merge Puzzle Online">
+	<meta property="og:description" content="Launch two matching jellies and watch them squish into one bigger number. Play eight puzzle modes in your browser.">
 	<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
-
 	<style>
 		:root { color-scheme: dark; --stage-width: 100vw; --stage-height: 100dvh; }
 		* { box-sizing: border-box; }
@@ -30,8 +32,9 @@
 			color: #ecdaac; text-align: center; z-index: 2;
 		}
 		#status[hidden] { display: none; }
-		.loading-crown { width: 70px; height: 52px; color: #ccaf6a; }
+		.loading-icon { width: 72px; height: 72px; border-radius: 16px; }
 		#status-label { margin: 0; font-size: clamp(18px, 4vw, 23px); letter-spacing: .16em; }
+		#game-intro { max-width: 32ch; margin: 0; font: 16px/1.45 system-ui, sans-serif; color: #e3e9f0; }
 		#status-progress {
 			appearance: none; width: min(78%, 250px); height: 7px; border: 0;
 			border-radius: 8px; overflow: hidden; background: #020917; accent-color: #c3a66a;
@@ -47,17 +50,18 @@
 <body>
 	<main id="viewport">
 		<div id="game-stage">
-			<canvas id="canvas" width="750" height="1334" tabindex="0" aria-label="ROYAL 2048 game">Your browser does not support canvas.</canvas>
+			<canvas id="canvas" width="750" height="1334" tabindex="0" aria-label="Jelly 2048 number merge puzzle">Your browser needs canvas support to play Jelly 2048.</canvas>
 			<div id="status" role="status" aria-live="polite">
-				<svg class="loading-crown" viewBox="0 0 80 60" fill="none" aria-hidden="true"><path d="m8 16 16 9L40 5l16 20 16-9-7 34H15ZM17 56h46" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="m40 23 6 9-6 9-6-9Z" fill="currentColor"/></svg>
-				<p id="status-label">ROYAL 2048</p>
+				<img class="loading-icon" src="index.icon.png" width="72" height="72" alt="">
+				<h1 id="status-label">Jelly 2048</h1>
+				<p id="game-intro">Drag to aim. Release to launch. Bring two matching jellies together to double their number.</p>
 				<progress id="status-progress" aria-label="Loading game"></progress>
-				<p id="status-notice">Loading your kingdom…</p>
+				<p id="status-notice">Loading game…</p>
 				<button id="retry" hidden>Try again</button>
 			</div>
 		</div>
 	</main>
-	<noscript>Please enable JavaScript to play ROYAL 2048.</noscript>
+	<noscript>Enable JavaScript to play Jelly 2048, a physics-based number merge puzzle.</noscript>
 	<script src="index.js"></script>
 	<script>
 	'use strict';
@@ -123,4 +127,3 @@
 	</script>
 </body>
 </html>
-
