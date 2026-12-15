@@ -202,7 +202,7 @@ function openPicker() {
       if(failed)return;
       t.menu=ms();
       report('HTML '+t.html+' ms · TTFB '+t.firstByte+' ms');
-      report('Menu '+t.menu+' ms');
+      report('Menu '+t.menu+' ms · handlers '+t.bound+' ms');
       announce('menu');
       if(trial>=0 && selected===null && !failed)picker.querySelectorAll('button')[trial].click();
     });
@@ -227,6 +227,7 @@ function choose(button) {
   }
 }
 for (const button of picker.querySelectorAll('button')) button.onclick=()=>choose(button);
+t.bound=ms();
 window.addEventListener('keydown', event=>{
   if (!picker.hidden && event.key==='Escape') {
     event.preventDefault();
@@ -261,7 +262,7 @@ function noteProgress(name,fraction){
   stage=assets.reduce((s,[key,d])=>s+d.size*(received[key]||0),0)/total;
   if (!pickerOpened) {
     progress(Math.min(.98,.95*stage+.025));
-
+    if(stage>=.95 && ms()>=7300)openPicker();
   } else if(selected!==null && !acceptChoice) {
     progress(.06+.58*Math.max(0,stage-clickStage)/Math.max(.01,1-clickStage));
   }
@@ -317,40 +318,48 @@ async function readPiece(path,size,sha,onProgress,remote,signal) {
 }
 async function piece(name,part,onProgress,group){
   const [path,size,sha]=part;
+  // Limit idle time, not total transfer time. A continuously moving download
+  // must not restart just because other requests share a slow connection.
+  let last=ms();
+  const active=n=>{last=ms();onProgress(n)};
   const via=cdnEnabled && name==='index.wasm' && cdnMisses<2 && crypto.subtle;
   if(!via){
-    const data=await abortAfter(readPiece(path,size,sha,onProgress,false,group),25000);
-    t.origin++;
-    return data;
+    const request=new AbortController();
+    const cancel=()=>request.abort();
+    group.addEventListener('abort',cancel,{once:true});
+    const idle=setInterval(()=>{if(ms()-last>25000)cancel()},1000);
+    try{
+      const data=await readPiece(path,size,sha,active,false,request.signal);
+      t.origin++;
+      return data;
+    }finally{clearInterval(idle);group.removeEventListener('abort',cancel)}
   }
   // Keep bytes already received. Only hedge a stalled public engine slice.
   // Never send the proprietary game package to another host.
   const main=new AbortController(),backup=new AbortController();
-  let watchdog,resolveBackup,startedBackup=false,amount=0;
-  const start=ms();
-  let last=start;
+  let watchdog,resolveBackup,startedBackup=false;
   const reserve=new Promise(resolve=>{resolveBackup=resolve});
   function fallback(){
     if(startedBackup||group.aborted)return;
     startedBackup=true;t.retry++;
-    clearInterval(watchdog);
-    resolveBackup(readPiece(path,size,sha,onProgress,false,backup.signal)
+    last=ms();
+    resolveBackup(readPiece(path,size,sha,active,false,backup.signal)
       .then(buf=>({buf,remote:false})));
   }
   const stop=()=>{clearInterval(watchdog);main.abort();backup.abort()};
   group.addEventListener('abort',stop,{once:true});
   watchdog=setInterval(()=>{
-    const elapsed=ms()-start;
-    if(ms()-last>1900 || (elapsed>4200 && amount<size*.46) || (elapsed>5900 && amount<size*.88))
-      fallback();
+    const idle=ms()-last;
+    if(idle>25000)stop();
+    else if(idle>(t.firstData?Math.max(2200,t.firstData+850):4000))fallback();
   },250);
   try{
-    const primary=readPiece(path,size,sha,n=>{amount=n;last=ms();onProgress(n)},true,main.signal)
+    const primary=readPiece(path,size,sha,active,true,main.signal)
       .then(buf=>({buf,remote:true}),err=>{
         if(!main.signal.aborted){cdnMisses++;fallback()}
         throw err;
       });
-    const result=await abortAfter(Promise.any([primary,reserve]),25000);
+    const result=await Promise.any([primary,reserve]);
     if(result.remote)t.cdn++;else t.origin++;
     return result.buf;
   }finally{
@@ -383,8 +392,20 @@ function finished(name){
     t.download=ms();
     if(!pickerOpened)openPicker();
     if(t.gzipFiles && t.gzipFiles<assets.length)t.codec='mixed';
+    report('WASM '+t.wasmRequest+' → '+t.wasmFirst+' → '+t.wasm+' ms · PCK '+t.pckRequest+' → '+t.pckFirst+' → '+t.pck+' ms');
+    if(timing){
+      const entries=performance.getEntriesByType?.('resource')||[];
+      const loaded=entries.filter(r=>/index\.(wasm|pck)\..*\.bin/.test(r.name)&&r.responseEnd>0);
+      if(loaded.length)report('Network end '+Math.round(Math.max(...loaded.map(r=>r.responseEnd)))+' ms · backup '+t.retry);
+    }
     report('Payloads '+t.codec+' '+t.download+' ms · CDN '+t.cdn+' · origin '+t.origin);
   }
+}
+async function finishBrotli(name){
+  finished(name);
+  // Yield to the browser before the last payload releases synchronous engine
+  // startup. A click on this frame is queued and timed including all of boot.
+  if(t.download && !t.menu && !document.hidden)await new Promise(afterPaint);
 }
 async function gzipFile(name,info){
   const r=decoderPath ? await fetchData(info.path) : await readAsset(info.path);
@@ -398,6 +419,7 @@ async function gzipFile(name,info){
   return asResponse(name,stream);
 }
 async function unpack(name,info){
+  t[name.split('.')[1]+'Request']=ms();
   const group=new AbortController();
   // Overlap the browser feature check and decoder download with the first requests.
   const chunks=decoderPath && info.parts && route!=='gzip' && crypto.subtle ? partsFor(name,info,group) : null;
@@ -411,7 +433,8 @@ async function unpack(name,info){
       if(strategy==='brotli'){
         const stream=new ReadableStream({start(out){for(const p of parts)out.enqueue(p);out.close()}})
           .pipeThrough(new DecompressionStream('brotli'));
-        finished(name);return asResponse(name,stream);
+        await finishBrotli(name);
+        return asResponse(name,stream);
       }
       const buf=new Uint8Array(info.br);
       let cursor=0;
@@ -419,7 +442,8 @@ async function unpack(name,info){
       const raw=await workerDecode(name,buf);
       if(raw.byteLength!==info.raw)throw Error('Wrong unpacked length');
       await check(raw,info.sha);
-      finished(name);return asResponse(name,raw);
+      await finishBrotli(name);
+      return asResponse(name,raw);
     } catch(err){report('Fallback '+name)}
   }
   group.abort();
