@@ -1,0 +1,66 @@
+name: Build Godot 4.5.2 for 2D Web
+on:
+  push:
+    branches: [web-slim-452]
+    paths: ['.github/workflows/godot-web-452.yml']
+permissions: {}
+jobs:
+  build:
+    if: github.repository == 'vRvEvNv/royal2048-web-demo'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - name: Fetch the official engine and toolchain
+        run: |
+          git clone --quiet --depth 1 --branch 4.5.2-stable https://github.com/godotengine/godot.git engine
+          git -C engine rev-parse HEAD | grep '^6ce3de25a'
+          git clone --quiet --depth 1 --branch 4.0.10 https://github.com/emscripten-core/emsdk.git emsdk
+          python3 -m venv buildenv
+          buildenv/bin/pip install 'scons==4.9.1'
+          ./emsdk/emsdk install 4.0.10
+          ./emsdk/emsdk activate 4.0.10
+      - name: Compile single-threaded release
+        run: |
+          source emsdk/emsdk_env.sh
+          source buildenv/bin/activate
+          cd engine
+          emcc --version
+          scons -j4 platform=web target=template_release arch=wasm32 threads=no \
+            debug_symbols=no optimize=size_extra lto=full disable_3d=yes disable_advanced_gui=yes \
+            modules_enabled_by_default=no module_gdscript_enabled=yes module_godot_physics_2d_enabled=yes \
+            module_text_server_fb_enabled=yes module_freetype_enabled=yes module_webp_enabled=yes \
+            module_ogg_enabled=yes module_vorbis_enabled=yes javascript_eval=yes \
+            use_static_cpp=no progress=no
+          mkdir -p ../output
+          cp bin/godot.web.template_release*.zip ../output/web_nothreads_release.zip
+          cp LICENSE.txt COPYRIGHT.txt ../output/
+          git rev-parse HEAD > ../output/engine-version.txt
+          cd ../output
+          unzip -t web_nothreads_release.zip
+          sha256sum web_nothreads_release.zip | tee SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godot-web-452-slim
+          path: output/
+          if-no-files-found: error
+          retention-days: 7
+  template:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github/workflows
+      - uses: actions/download-artifact@v5
+        with:
+          name: godot-web-452-slim
+          path: play/engine-452
+      - name: Return only the engine template on a dedicated results branch
+        run: |
+          cd play/engine-452
+          sha256sum -c SHA256SUMS
+          git add --sparse -- web_nothreads_release.zip LICENSE.txt COPYRIGHT.txt engine-version.txt SHA256SUMS
+          git -c user.name=github-actions -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Store verified 2D Godot Web template and licenses'
+          git push origin "HEAD:refs/heads/web-slim-result-$GITHUB_RUN_ID"
