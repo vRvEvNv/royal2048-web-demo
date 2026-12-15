@@ -138,7 +138,9 @@ for(const img of document.querySelectorAll('img[data-splash]')){
   splashBytes.set(src,pending);
 }
 async function restorePack(info,raw){
-  const bytes=new Uint8Array(raw);
+  // A Worker sends a Uint8Array view. Native streams supply an ArrayBuffer.
+  // Both must modify the original data including any non-zero view offset.
+  const bytes=ArrayBuffer.isView(raw)?new Uint8Array(raw.buffer,raw.byteOffset,raw.byteLength):new Uint8Array(raw);
   const icons=document.querySelectorAll('#grid img');
   for(const [source,index,length] of info.restore){
     let piece;
@@ -484,7 +486,7 @@ async function unpack(name,info){
       await check(raw,info.sha);
       await finishBrotli(name);
       return asResponse(name,raw);
-    } catch(err){report('Fallback '+name)}
+    } catch(err){report('Fallback '+name+' · '+err.message)}
   }
   group.abort();
   if(chunks)t.retry++;
