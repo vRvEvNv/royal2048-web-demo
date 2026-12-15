@@ -6,11 +6,11 @@ table{width:100%;text-align:right;white-space:nowrap;border-collapse:collapse;fo
 td:first-child,th:first-child{text-align:left}th{color:#58607f;font-size:12px}.ok{color:#00734e}.bad{color:#b9411c}.scroll{overflow-x:auto}
 p{margin:8px 0}#stage{width:min(100%,640px);aspect-ratio:16/9;margin:15px 0}iframe{width:100%;height:100%;border:0;background:#231168;border-radius:9px}
 </style></head><body>
-<h1>Number Squish · 首次加载实测</h1>
-<p>每轮重新请求页面、引擎、启动脚本与游戏包。菜单绘制后立即自动点击指定模式，使用独立临时游戏存档。结果只显示在当前页面。请保持页面在前台。</p>
-<button data-run="ab">线路对照 · 4 次</button><button data-run="origin">原站 · 八模式</button><button data-run="cdn">CDN · 八模式</button><button data-run="auto">自动 · 八模式</button><button data-run="gzip">gzip 对照</button><button id="stop" disabled>停止</button>
+<h1>Number Squish · 首次加载实测 · 2</h1>
+<p>冷启动逐轮重新请求页面、引擎、启动脚本与游戏包。复访允许浏览器缓存。40 次测试约消耗 360 MB 流量。菜单绘制后立即自动点击指定模式，使用独立临时游戏存档。结果只显示在当前页面。请保持页面在前台。</p>
+<button data-run="ab">线路对照 · 4 次</button><button data-run="origin">原站 · 八模式</button><button data-run="cdn">CDN · 八模式</button><button data-run="auto">自动 · 八模式</button><button data-run="suite">自动 · 40 次</button><button data-run="warm">复访 · 2 次</button><button data-run="gzip">gzip 对照</button><button id="stop" disabled>停止</button>
 <p id="status" role="status">待测试 · 单位为毫秒，下载与引擎就绪按打开页面起算。CDN 列是已校验的引擎分片数。</p>
-<div class="scroll"><table><thead><tr><th>模式</th><th>路线</th><th>HTML 首字节</th><th>首个数据块</th><th>下载完成</th><th>引擎就绪</th><th>菜单</th><th>点击后</th><th>解压</th><th>CDN</th><th>接收 MB</th><th>结果</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="scroll"><table><thead><tr><th>模式</th><th>路线</th><th>HTML 首字节</th><th>首个数据块</th><th>下载完成</th><th>引擎就绪</th><th>菜单</th><th>点击后</th><th>解压</th><th>CDN</th><th>接收 MB</th><th>结果</th><th>备用请求</th><th>引擎包</th><th>资源包</th><th>解码器就绪</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div id="stage"></div>
 <script>
 const id=s=>document.getElementById(s);
@@ -29,7 +29,7 @@ function record(d){
   const ok=valid && d.menu<=10000 && d.play>0 && d.play<=5000;
   done++;if(ok)passes++;
   const row=id('rows').insertRow();
-  for(const item of [names[task[1]],task[0],d.firstByte,d.firstData,d.download,d.engine,d.menu,d.play,d.codec,d.cdn,(d.received/1e6).toFixed(2),d.background?'切到后台':ok?'达标':valid?'超时':d.step]){
+  for(const item of [names[task[1]],task[0],d.firstByte,d.firstData,d.download,d.engine,d.menu,d.play,d.codec,d.cdn,(d.received/1e6).toFixed(2),d.background?'切到后台':ok?'达标':valid?'超时':d.step,d.retry,d.wasm,d.pck,d.decodeReady]){
     row.insertCell().textContent=item??'-';
   }
   row.cells[11].className=ok?'ok':'bad';
@@ -41,7 +41,7 @@ function next(){
   task=queue.shift();latest={};
   id('status').textContent='正在测试 '+(done+1)+' / '+count+' · '+task[0]+' · '+names[task[1]];
   frame=document.createElement('iframe');frame.title='本轮试玩';
-  frame.src='./?timings=1&cold=1&trial='+task[1]+'&via='+task[0]+'&v='+Date.now();
+  frame.src='./?timings=1&trial='+task[1]+(task[0]==='warm'?'':'&cold=1&via='+task[0]+'&v='+Date.now());
   id('stage').replaceChildren(frame);
   alarm=setTimeout(()=>record({...latest,step:'90s 超时'}),90000);
 }
@@ -55,6 +55,8 @@ id('stop').onclick=finish;
 for(const button of controls)button.onclick=()=>{
   const via=button.dataset.run;
   queue=via==='ab'?[['origin',1],['cdn',1],['cdn',6],['origin',6]]:via==='gzip'?[['gzip',1]]:names.map((_,i)=>[via,i]);
+  if(via==='suite')queue=Array.from({length:40},(_,i)=>['auto',(i+Math.floor(i/8)*3)%8]);
+  if(via==='warm')queue=[['warm',1],['warm',1]];
   count=queue.length;passes=done=0;id('rows').replaceChildren();
   for(const b of controls)b.disabled=true;id('stop').disabled=false;next();
 };
