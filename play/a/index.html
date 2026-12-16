@@ -156,7 +156,7 @@ const files = {"index.wasm":{"path":"index.wasm.65bd5a9d3d91.bin","size":4726680
 const query=new URLSearchParams(location.search);
 const timing=query.has('timings'), cold=timing && query.has('cold');
 const trial=timing && query.has('trial') && /^[0-7]$/.test(query.get('trial')) ? Number(query.get('trial')) : -1;
-const decoderPath="decoder.092520471db6.js";
+const decoderPath="decoder.df8797fbb52e.js";
 const cdnRoot="https://cdn.jsdelivr.net/gh/vRvEvNv/royal2048-web-demo@ccfeb66b9a052c8b99b05a0452a18c245e710a6f/play/slim/";
 const aProfile=window.squishA||null;
 const pckRoot=aProfile?.pck||'';
@@ -509,9 +509,9 @@ function finished(name){
   if(++settled===assets.length){
     worker?.terminate();
     t.download=ms();
-    // Short loads can present at the first engine yield, without waiting
-    // for Godot to draw the hidden scene. Longer loads offer the menu
-    // before setup. A queued click is timed through all remaining work.
+    // Fast path: connect the live Godot callback first when there is enough
+    // time. On slower transfers the HTML picker can queue a real choice
+    // before synchronous setup. The independent 2.58 s timer remains active.
     if(!pickerOpened && (!aProfile || t.download>=1100))openPicker();
     if(t.gzipFiles && t.gzipFiles<assets.length)t.codec='mixed';
     report('WASM '+t.wasmRequest+' → '+t.wasmFirst+' → '+t.wasm+' ms · PCK '+t.pckRequest+' → '+t.pckFirst+' → '+t.pck+' ms');
@@ -662,11 +662,7 @@ if (!failed) {
           if ((!splash.hidden || !engineReady) && /SCRIPT ERROR|Failed loading resource/.test(message)) fail('Game data could not be loaded.');
         },
         onExit(){fail('The game has stopped. Please reload.');}
-      }).then(()=>{
-        downloads.clear();fit();
-        if(aProfile && !pickerOpened)openPicker();
-        else if(!pickerOpened)progress(.97);
-      }).catch(fail);
+      }).then(()=>{downloads.clear();fit();if(!pickerOpened) progress(.97);}).catch(fail);
     }
   } catch(error) { fail(error); }
 }
