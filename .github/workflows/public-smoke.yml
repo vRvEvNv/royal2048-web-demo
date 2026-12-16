@@ -26,18 +26,20 @@ jobs:
               const page=await browser.newPage({viewport:{width:1366,height:820}});
               page.setDefaultTimeout(30000);
               const base='https://vrvevnv.github.io/royal2048-web-demo/play/a/';
-              const response=await page.goto(base+'check.html?v=b9eac34',{waitUntil:'domcontentloaded'});
+              const response=await page.goto(base+'quick-check.html?v=8b4fa2c',{waitUntil:'domcontentloaded'});
               if (!response.ok()) throw Error('Bad status '+response.status());
-              await page.getByRole('button',{name:'自动 · 八模式',exact:true}).click();
-              await page.getByText(/^测试结束/).waitFor({timeout:785000});
+              await page.getByRole('heading',{name:/轻量菜单/}).waitFor({state:'visible'});
+              await page.getByRole('button',{name:'自动 · 40 次',exact:true}).click();
+              await page.getByText(/^测试结束/).waitFor({timeout:850000});
               const rows=await page.getByRole('row').evaluateAll(rows=>rows.map(r=>Array.from(r.cells,c=>c.innerText)));
               const status=await page.getByRole('status').innerText();
-              if(rows.length!==9)throw Error('incomplete sample');
+              if(rows.length!==41)throw Error('incomplete sample');
               fs.writeFileSync('results.json',JSON.stringify({version:browser.version(),status,rows},null,2));
-              const table=['## Web A · Eight cold starts in hosted Chrome',browser.version(),status,
+              const table=["## A · 3 s + 2 s · "+browser.version(),"",status,"",
                 '|Mode|Menu ms|Click ms|Total ms|WASM ms|PCK ms|Godot ms|CDN|Retries|Status|',
                 '|---|---:|---:|---:|---:|---:|---:|---:|---:|---|',
-                ...rows.slice(1).map(row=>'|'+[0,6,7,17,13,14,5,9,12,11].map(i=>row[i]).join('|')+'|')];
+                ...rows.slice(1).map(row=>'|'+[0,6,7,17,13,14,5,9,12,11].map(i=>row[i]).join('|')+'|'),
+                '', '### Tab-separated measurements','', '```tsv',...rows.map(r=>r.join('\t')),'```'];
               fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,table.join('\n')+'\n');
               console.log(JSON.stringify(rows));
             }finally{await browser.close()}
@@ -46,6 +48,6 @@ jobs:
           node measure.cjs
       - uses: actions/upload-artifact@v4
         with:
-          name: public-eight
+          name: public-forty
           path: results.json
           retention-days: 7
