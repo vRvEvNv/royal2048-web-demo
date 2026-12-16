@@ -1,0 +1,84 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Number Squish · 公开网络加载测试</title>
+<style>
+*{box-sizing:border-box}body{background:#f6f6fc;color:#1b2246;font:14px/1.5 system-ui,sans-serif;margin:0 auto;padding:22px;max-width:1200px}h1{font-size:21px;margin:0 0 5px}
+button{font:inherit;font-weight:650;border:none;color:white;background:#4931b4;border-radius:8px;padding:9px 12px;margin:2px 5px 5px 0;cursor:pointer}button:disabled{opacity:.45}#stop{background:#58607f}
+table{width:100%;text-align:right;white-space:nowrap;border-collapse:collapse;font-variant-numeric:tabular-nums}td,th{padding:5px;border-bottom:1px solid #d5d8eb}
+td:first-child,th:first-child{text-align:left}th{color:#58607f;font-size:12px}.ok{color:#00734e}.bad{color:#b9411c}.scroll{overflow-x:auto}
+p{margin:8px 0}#stage{width:min(100%,640px);aspect-ratio:16/9;margin:15px 0}iframe{width:100%;height:100%;border:0;background:#231168;border-radius:9px}
+</style></head><body>
+<h1>Number Squish · A 版 · 轻量菜单 · 3 秒选模式 / 2 秒进游戏</h1>
+<p>冷启动逐轮重新请求页面、引擎、启动脚本与游戏包。复访允许浏览器缓存。40 次主要下载约 200 MB，另有解码器和重试流量。每次目标为可选 ≤3000 毫秒，选择至可玩 ≤2000 毫秒。切到后台单列，仍计入总数。菜单绘制后立即自动点击指定模式，使用独立临时游戏存档。结果只显示在当前页面。请保持页面在前台。</p>
+<button data-run="ab">线路对照 · 4 次</button><button data-run="origin">原站 · 八模式</button><button data-run="cdn">CDN · 八模式</button><button data-run="auto">自动 · 八模式</button><button data-run="short">自动 · 2 次预检</button><button data-run="suite">自动 · 40 次</button><button data-run="warm">复访 · 2 次</button><button data-run="gzip">gzip 对照</button><button id="stop" disabled>停止</button><button id="export" disabled>保存 CSV</button>
+<p id="status" role="status">待测试 · 单位为毫秒，下载与引擎就绪按打开页面起算。CDN 列是已校验的引擎和游戏分片总数。</p>
+<div class="scroll"><table><thead><tr><th>模式</th><th>路线</th><th>HTML 首字节</th><th>首个数据块</th><th>下载完成</th><th>引擎就绪</th><th>菜单</th><th>点击后</th><th>解压</th><th>CDN</th><th>接收 MB</th><th>结果</th><th>备用请求</th><th>引擎包</th><th>资源包</th><th>解码器就绪</th><th>点击时刻</th><th>总耗时</th><th>资源 CDN</th><th>实际模式</th><th>导航 UTC</th><th>视窗</th><th>引擎提交</th><th>页面就绪</th><th>启动包</th><th>启动包线路</th><th>启动包备用</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div id="stage"></div>
+<script>
+const id=s=>document.getElementById(s);
+const names=['BEGINNER','CLASSIC','BLOCK','MATCH 3','60S','BOUNCER','VOLLEY','LIGHTNING'];
+let queue=[],frame,alarm,task,passes,done,count,latest;
+function summarize(){
+ const rows=Array.from(id('rows').rows,r=>Array.from(r.cells,c=>c.textContent));
+ const valid=rows.filter(r=>r[11]==='达标'||r[11]==='超时');
+ const countAt=(i,t)=>valid.filter(r=>+r[i]<=t).length;
+ const p95=i=>valid.map(r=>+r[i]).sort((a,b)=>a-b)[Math.ceil(.95*valid.length)-1]||'—';
+ id('status').textContent+=' · 有效 '+valid.length+' · 菜单达标 '+countAt(6,3000)+' · 点击达标 '+countAt(7,2000)+' · P95 '+p95(6)+' / '+p95(7)+' ms';
+}
+const controls=document.querySelectorAll('button[data-run]');
+// Export only the measurements already displayed on this device.
+id('export').onclick=()=>{
+  const body=Array.from(document.querySelectorAll('table tr'),row=>
+    Array.from(row.cells,cell=>'"'+cell.textContent.replaceAll('"','""')+'"').join(',')
+  ).join('\r\n');
+  const blob=new Blob(['\ufeff',body,'\r\n'],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='NumberSquish_A32_'+done+'_'+Date.now()+'.csv';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+};
+function finish(){
+  id('export').disabled=!done;
+  clearTimeout(alarm);id('stage').replaceChildren();frame=null;queue=[];task=null;
+  for(const b of controls)b.disabled=false;id('stop').disabled=true;
+  id('status').textContent='测试结束 · 已测 '+done+' 次，同时达标 '+passes+' 次，单位为毫秒';summarize();
+}
+function record(d){
+  if(!frame)return;
+  clearTimeout(alarm);
+  const valid=d.step==='play'&&!d.background && d.menu>0 && d.click>=d.menu && d.name===names[task[1]] && d.trial===task[1] && d.play>0 && d.click-d.menu<100;
+  const ok=valid && d.menu<=3000 && d.play>0 && d.play<=2000;
+  done++;if(ok)passes++;
+  const row=id('rows').insertRow();
+  for(const item of [names[task[1]],task[0],d.firstByte,d.firstData,d.download,d.engine,d.menu,d.play,d.codec,d.cdn,(d.received/1e6).toFixed(2),d.background?'切到后台':ok?'达标':valid?'超时':d.step,d.retry,d.wasm,d.pck,d.decodeReady,d.click,d.play?d.click+d.play:'-',d.pckCdn||0,d.name,d.utc,d.view,d.boot,d.shell,d.art,d.artSource,d.artRetry]){
+    row.insertCell().textContent=item??'-';
+  }
+  row.cells[11].className=ok?'ok':'bad';
+  id('stage').replaceChildren();frame=null;
+  if(!queue.length)finish();else requestAnimationFrame(next);
+}
+function next(){
+  if(!queue.length)return;
+  task=queue.shift();latest={};
+  id('status').textContent='正在测试 '+(done+1)+' / '+count+' · '+task[0]+' · '+names[task[1]];
+  frame=document.createElement('iframe');frame.title='本轮试玩';
+  frame.src='./quick.html?timings=1&trial='+task[1]+(task[0]==='warm'?'':'&cold=1&via='+task[0]+'&v='+Date.now());
+  id('stage').replaceChildren(frame);
+  alarm=setTimeout(()=>record({...latest,step:'90s 超时'}),90000);
+}
+window.addEventListener('message',e=>{
+  if(!frame||e.source!==frame.contentWindow||e.origin!==location.origin||e.data?.type!=='squish-check')return;
+  latest=e.data.payload;
+  if(latest.step==='menu')id('status').textContent+=' · 菜单 '+latest.menu+' ms';
+  else record(latest);
+});
+id('stop').onclick=finish;
+for(const button of controls)button.onclick=()=>{
+  const via=button.dataset.run;
+  queue=via==='ab'?[['origin',1],['cdn',1],['cdn',6],['origin',6]]:via==='gzip'?[['gzip',1]]:names.map((_,i)=>[via,i]);
+  if(via==='short')queue=[['auto',6],['auto',2]];
+  if(via==='suite')queue=Array.from({length:40},(_,i)=>['auto',(i+Math.floor(i/8)*3)%8]);
+  if(via==='warm')queue=[['warm',1],['warm',1]];
+  id('export').disabled=true;count=queue.length;passes=done=0;id('rows').replaceChildren();
+  for(const b of controls)b.disabled=true;id('stop').disabled=false;next();
+};
+</script></body></html>
